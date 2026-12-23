@@ -187,6 +187,100 @@ public sealed class HullMovingAverage : MovingAverage
 }
 
 /// <summary>
+/// Kaufman's adaptive moving average: an exponential average whose smoothing constant follows how
+/// efficiently price is moving. The efficiency ratio is the net move over <c>period</c> bars divided
+/// by the sum of the absolute bar-to-bar moves over the same span, so it is 1 on a straight trend
+/// and near 0 when price churns back and forth. The smoothing constant interpolates between the
+/// slow and fast exponential constants by that ratio, squared, so a trend is followed at close to
+/// the fast constant and noise at close to the slow one.
+/// </summary>
+/// <remarks>
+/// The first price seeds the average, and the value holds at that seed until <c>period + 1</c>
+/// prices have arrived and the first full efficiency ratio exists; only then does the recursion
+/// start and <see cref="Indicator.IsInitialized"/> turn true. Before that,
+/// <see cref="EfficiencyRatio"/> and <see cref="SmoothingConstant"/> read 0. A flat window has no
+/// movement to be efficient about, so its efficiency ratio is 0 and the slow constant applies.
+/// </remarks>
+public sealed class KaufmanAdaptiveMovingAverage : MovingAverage
+{
+    /// <summary>The efficiency-ratio period this indicator is conventionally used with.</summary>
+    public new const int DefaultPeriod = 10;
+
+    /// <summary>The fast smoothing period this indicator is conventionally used with.</summary>
+    public const int DefaultFastPeriod = 2;
+
+    /// <summary>The slow smoothing period this indicator is conventionally used with.</summary>
+    public const int DefaultSlowPeriod = 30;
+
+    private readonly RollingWindow _window;
+    private readonly decimal _fastConstant;
+    private readonly decimal _slowConstant;
+
+    public KaufmanAdaptiveMovingAverage(int period = DefaultPeriod, int fastPeriod = DefaultFastPeriod, int slowPeriod = DefaultSlowPeriod, PriceType priceType = PriceType.Last)
+        : base("KAMA", period, priceType)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(fastPeriod, 1);
+        // Equal periods would make the smoothing constant ignore the efficiency ratio entirely,
+        // and a slow period below the fast one would follow noise faster than a trend; both are
+        // the periods named the wrong way round rather than an adaptive average.
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(slowPeriod, fastPeriod);
+        FastPeriod = fastPeriod;
+        SlowPeriod = slowPeriod;
+        _fastConstant = 2m / (fastPeriod + 1m);
+        _slowConstant = 2m / (slowPeriod + 1m);
+        _window = new RollingWindow(period + 1);
+    }
+
+    public int FastPeriod { get; }
+
+    public int SlowPeriod { get; }
+
+    /// <summary>How much of the movement over the last <see cref="MovingAverage.Period"/> bars went one way, 0 to 1; 0 before the first full window.</summary>
+    public decimal EfficiencyRatio { get; private set; }
+
+    /// <summary>The exponential constant the latest bar was smoothed with; 0 before the first full window.</summary>
+    public decimal SmoothingConstant { get; private set; }
+
+    public override void UpdateRaw(decimal value)
+    {
+        if (!HasInputs)
+        {
+            Value = value;
+            HasInputs = true;
+        }
+
+        _window.Add(value);
+        Count++;
+        if (!_window.IsFull)
+        {
+            return;
+        }
+
+        // Summed from the window each bar rather than carried as a rolling total, so the low
+        // digits of a move that has left the window cannot linger in the ratio.
+        decimal volatility = 0m;
+        for (int i = 1; i < _window.Count; i++)
+        {
+            volatility += Math.Abs(_window[i] - _window[i - 1]);
+        }
+
+        EfficiencyRatio = volatility == 0m ? 0m : Math.Abs(value - _window.Oldest) / volatility;
+        decimal scaled = EfficiencyRatio * (_fastConstant - _slowConstant) + _slowConstant;
+        SmoothingConstant = scaled * scaled;
+        Value += SmoothingConstant * (value - Value);
+        IsInitialized = true;
+    }
+
+    public override void Reset()
+    {
+        base.Reset();
+        _window.Clear();
+        EfficiencyRatio = 0m;
+        SmoothingConstant = 0m;
+    }
+}
+
+/// <summary>
 /// Volume-weighted average price, reset at the start of each day (UTC).
 /// </summary>
 public sealed class VolumeWeightedAveragePrice : Indicator
