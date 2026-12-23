@@ -1,0 +1,35 @@
+{
+  "data": [
+    {
+      "candleSeries": "bx-candle:v2/SIM/BTCUSDT/minute/1/last/provider",
+      "catalogPath": "./catalog",
+      "dataKind": "bars"
+    }
+  ],
+  "engine": {
+    "runId": "putra2230-squeeze-efficiency",
+    "tradingRuntime": {
+      "moduleHostId": "BACKTESTER-001"
+    }
+  },
+  "outputDirectory": "./reports",
+  "strategies": [
+    {
+      "name": "Squeeze release with regression efficiency (document)",
+      "payload": {
+        "documentPath": "examples/community/putra2230-squeeze-efficiency/strategy.json",
+        "strategyId": "SqueezeEfficiency-001"
+      },
+      "providerId": "bytex.document"
+    }
+  ],
+  "venues": [
+    {
+      "accountType": "cash",
+      "startingBalances": [
+        "100000 USDT"
+      ],
+      "venue": "SIM"
+    }
+  ]
+}

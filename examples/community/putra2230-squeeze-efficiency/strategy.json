@@ -1,0 +1,590 @@
+{
+  "candleSeriesDefinitions": [
+    {
+      "aggregation": "minute",
+      "instrument": "primary",
+      "priceType": "last",
+      "ref": "main",
+      "source": "provider",
+      "step": 1
+    }
+  ],
+  "description": "Long-only volatility-compression strategy. A squeeze is Bollinger Bands sitting entirely inside a Keltner Channel for several consecutive bars. The strategy only arms after that compression has held, and only buys when the squeeze has released within a short window, the close crosses above the upper Bollinger Band, and a linear-regression trend over a longer window is both rising and efficient (high R-squared, so the move is a clean drift rather than noise). Positions are sized by risk percent against an ATR stop with a balance-share ceiling, protected by an ATR stop, an R-multiple target, an ATR trail after 1R and a time stop, and entries are gated by a post-loss cooldown, a daily-loss limit and a one-position cap.",
+  "edges": [
+    {
+      "from": "bars:bars",
+      "to": "bb:bars"
+    },
+    {
+      "from": "bars:bars",
+      "to": "kc:bars"
+    },
+    {
+      "from": "bars:bars",
+      "to": "atr:bars"
+    },
+    {
+      "from": "bars:bars",
+      "to": "trend:bars"
+    },
+    {
+      "from": "bb:upper",
+      "to": "bbInsideTop:a"
+    },
+    {
+      "from": "kc:upper",
+      "to": "bbInsideTop:b"
+    },
+    {
+      "from": "bb:lower",
+      "to": "bbInsideBottom:a"
+    },
+    {
+      "from": "kc:lower",
+      "to": "bbInsideBottom:b"
+    },
+    {
+      "from": "bbInsideTop:out",
+      "to": "squeezeOn:a"
+    },
+    {
+      "from": "bbInsideBottom:out",
+      "to": "squeezeOn:b"
+    },
+    {
+      "from": "squeezeOn:out",
+      "to": "squeezeHeld:in"
+    },
+    {
+      "from": "squeezeHeld:out",
+      "to": "sinceSqueeze:since"
+    },
+    {
+      "from": "sinceSqueeze:elapsed",
+      "to": "recentSqueeze:a"
+    },
+    {
+      "from": "squeezeOn:out",
+      "to": "notSqueezed:in"
+    },
+    {
+      "from": "recentSqueeze:out",
+      "to": "released:a"
+    },
+    {
+      "from": "notSqueezed:out",
+      "to": "released:b"
+    },
+    {
+      "from": "trend:slope",
+      "to": "slopeUp:a"
+    },
+    {
+      "from": "trend:rSquared",
+      "to": "efficient:a"
+    },
+    {
+      "from": "slopeUp:out",
+      "to": "trendOk:a"
+    },
+    {
+      "from": "efficient:out",
+      "to": "trendOk:b"
+    },
+    {
+      "from": "bars:close",
+      "to": "expansion:value"
+    },
+    {
+      "from": "bb:upper",
+      "to": "expansion:reference"
+    },
+    {
+      "from": "cooldown:ok",
+      "to": "guards:a"
+    },
+    {
+      "from": "dailyLoss:ok",
+      "to": "guards:b"
+    },
+    {
+      "from": "maxPos:ok",
+      "to": "guards:c"
+    },
+    {
+      "from": "expansion:out",
+      "to": "entry:a"
+    },
+    {
+      "from": "released:out",
+      "to": "entry:b"
+    },
+    {
+      "from": "trendOk:out",
+      "to": "entry:c"
+    },
+    {
+      "from": "guards:out",
+      "to": "entry:d"
+    },
+    {
+      "from": "entry:out",
+      "to": "buy:trigger"
+    },
+    {
+      "from": "atr:value",
+      "to": "atrDist:a"
+    },
+    {
+      "from": "bars:close",
+      "to": "stopLevel:a"
+    },
+    {
+      "from": "atrDist:value",
+      "to": "stopLevel:b"
+    },
+    {
+      "from": "stopLevel:value",
+      "to": "buy:stop"
+    },
+    {
+      "from": "atr:value",
+      "to": "buy:atr"
+    },
+    {
+      "from": "buy:position",
+      "to": "protect:position"
+    },
+    {
+      "from": "atr:value",
+      "to": "protect:atr"
+    }
+  ],
+  "id": "putra2230-squeeze-efficiency",
+  "instruments": [
+    {
+      "marketKey": "bx-market:v2/SIM/BTCUSDT",
+      "ref": "primary"
+    }
+  ],
+  "metadata": {
+    "marketRegime": "compression-then-expansion",
+    "tags": [
+      "volatility-squeeze",
+      "bollinger",
+      "keltner",
+      "regression",
+      "community"
+    ]
+  },
+  "modes": {
+    "live": {
+      "allowAiAnnotationConditions": false
+    }
+  },
+  "name": "Squeeze release with regression efficiency",
+  "nodes": [
+    {
+      "id": "bars",
+      "params": {
+        "candleSeries": "main"
+      },
+      "type": "data.bars"
+    },
+    {
+      "id": "bb",
+      "params": {
+        "k": {
+          "$param": "bbK"
+        },
+        "period": {
+          "$param": "bandPeriod"
+        }
+      },
+      "type": "ind.bbands"
+    },
+    {
+      "id": "kc",
+      "params": {
+        "atrPeriod": 10,
+        "k": {
+          "$param": "kcK"
+        },
+        "period": {
+          "$param": "bandPeriod"
+        }
+      },
+      "type": "ind.keltner"
+    },
+    {
+      "id": "atr",
+      "params": {
+        "period": {
+          "$param": "atrPeriod"
+        }
+      },
+      "type": "ind.atr"
+    },
+    {
+      "id": "trend",
+      "params": {
+        "period": {
+          "$param": "trendPeriod"
+        }
+      },
+      "type": "ind.linreg"
+    },
+    {
+      "id": "bbInsideTop",
+      "params": {
+        "op": "lt"
+      },
+      "type": "cond.compare"
+    },
+    {
+      "id": "bbInsideBottom",
+      "params": {
+        "op": "gt"
+      },
+      "type": "cond.compare"
+    },
+    {
+      "id": "squeezeOn",
+      "type": "cond.all"
+    },
+    {
+      "id": "squeezeHeld",
+      "params": {
+        "bars": {
+          "$param": "squeezeBars"
+        }
+      },
+      "type": "cond.holdFor"
+    },
+    {
+      "id": "sinceSqueeze",
+      "params": {
+        "bars": 1
+      },
+      "type": "cond.time.afterBars"
+    },
+    {
+      "id": "recentSqueeze",
+      "params": {
+        "op": "lte",
+        "value": {
+          "$param": "releaseWindow"
+        }
+      },
+      "type": "cond.compare"
+    },
+    {
+      "id": "notSqueezed",
+      "type": "cond.not"
+    },
+    {
+      "id": "released",
+      "type": "cond.all"
+    },
+    {
+      "id": "slopeUp",
+      "params": {
+        "op": "gt",
+        "value": 0
+      },
+      "type": "cond.compare"
+    },
+    {
+      "id": "efficient",
+      "params": {
+        "op": "gte",
+        "value": {
+          "$param": "minRSquared"
+        }
+      },
+      "type": "cond.compare"
+    },
+    {
+      "id": "trendOk",
+      "type": "cond.all"
+    },
+    {
+      "id": "expansion",
+      "params": {
+        "confirm": "barClose",
+        "direction": "above"
+      },
+      "type": "cond.cross"
+    },
+    {
+      "id": "cooldown",
+      "params": {
+        "afterAnyClose": false,
+        "bars": {
+          "$param": "cooldownBars"
+        }
+      },
+      "type": "risk.cooldown"
+    },
+    {
+      "id": "dailyLoss",
+      "params": {
+        "limit": {
+          "$param": "dailyLossPct"
+        },
+        "unit": "percentOfBalance"
+      },
+      "type": "risk.dailyLoss"
+    },
+    {
+      "id": "maxPos",
+      "params": {
+        "max": 1,
+        "thisInstrumentOnly": true
+      },
+      "type": "risk.maxPositions"
+    },
+    {
+      "id": "guards",
+      "type": "cond.all"
+    },
+    {
+      "id": "entry",
+      "type": "cond.all"
+    },
+    {
+      "id": "atrDist",
+      "params": {
+        "op": "multiply",
+        "value": {
+          "$param": "stopAtr"
+        }
+      },
+      "type": "ind.math"
+    },
+    {
+      "id": "stopLevel",
+      "params": {
+        "op": "subtract"
+      },
+      "type": "ind.math"
+    },
+    {
+      "id": "buy",
+      "params": {
+        "onlyWhenFlat": true,
+        "orderType": "market",
+        "side": "buy",
+        "sizing": {
+          "maxPercentOfBalance": "25",
+          "mode": "riskPercent",
+          "value": {
+            "$param": "riskPct"
+          }
+        }
+      },
+      "type": "act.order"
+    },
+    {
+      "id": "protect",
+      "params": {
+        "stop": {
+          "anchor": "entry",
+          "offset": {
+            "unit": "atr",
+            "value": {
+              "$param": "stopAtr"
+            }
+          }
+        },
+        "target": {
+          "unit": "r",
+          "value": {
+            "$param": "targetR"
+          }
+        },
+        "timeStopBars": {
+          "$param": "timeStopBars"
+        },
+        "trail": {
+          "afterR": "1",
+          "enabled": true,
+          "to": "atr",
+          "value": "1.5"
+        }
+      },
+      "type": "risk.exit"
+    }
+  ],
+  "parameters": [
+    {
+      "label": "Band period (bars)",
+      "max": "120",
+      "min": "10",
+      "name": "bandPeriod",
+      "step": "1",
+      "type": "int",
+      "value": "20"
+    },
+    {
+      "label": "Bollinger width (std devs)",
+      "max": "3",
+      "min": "1",
+      "name": "bbK",
+      "step": "0.1",
+      "type": "decimal",
+      "value": "2"
+    },
+    {
+      "label": "Keltner width (ATR multiples)",
+      "max": "3",
+      "min": "0.5",
+      "name": "kcK",
+      "step": "0.1",
+      "type": "decimal",
+      "value": "1.5"
+    },
+    {
+      "label": "Squeeze must hold (bars)",
+      "max": "60",
+      "min": "2",
+      "name": "squeezeBars",
+      "step": "1",
+      "type": "int",
+      "value": "5"
+    },
+    {
+      "label": "Release window after squeeze (bars)",
+      "max": "60",
+      "min": "1",
+      "name": "releaseWindow",
+      "step": "1",
+      "type": "int",
+      "value": "10"
+    },
+    {
+      "label": "Regression trend period (bars)",
+      "max": "240",
+      "min": "10",
+      "name": "trendPeriod",
+      "step": "1",
+      "type": "int",
+      "value": "30"
+    },
+    {
+      "label": "Minimum regression R-squared",
+      "max": "0.9",
+      "min": "0",
+      "name": "minRSquared",
+      "step": "0.05",
+      "type": "decimal",
+      "value": "0.3"
+    },
+    {
+      "label": "ATR period (bars)",
+      "max": "100",
+      "min": "5",
+      "name": "atrPeriod",
+      "step": "1",
+      "type": "int",
+      "value": "14"
+    },
+    {
+      "label": "Stop distance (ATR multiples)",
+      "max": "4",
+      "min": "0.5",
+      "name": "stopAtr",
+      "step": "0.25",
+      "type": "decimal",
+      "value": "1.5"
+    },
+    {
+      "label": "Target (R multiples)",
+      "max": "5",
+      "min": "0.5",
+      "name": "targetR",
+      "step": "0.25",
+      "type": "decimal",
+      "value": "2"
+    },
+    {
+      "label": "Risk per trade (% of balance)",
+      "max": "2",
+      "min": "0.1",
+      "name": "riskPct",
+      "step": "0.1",
+      "type": "decimal",
+      "value": "0.5"
+    },
+    {
+      "label": "Cooldown after a losing close (bars)",
+      "max": "500",
+      "min": "1",
+      "name": "cooldownBars",
+      "step": "1",
+      "type": "int",
+      "value": "30"
+    },
+    {
+      "label": "Daily realised-loss limit (% of free balance)",
+      "max": "10",
+      "min": "0.5",
+      "name": "dailyLossPct",
+      "step": "0.5",
+      "type": "decimal",
+      "value": "2"
+    },
+    {
+      "label": "Time stop (bars)",
+      "max": "1440",
+      "min": "30",
+      "name": "timeStopBars",
+      "step": "10",
+      "type": "int",
+      "value": "240"
+    }
+  ],
+  "phases": [
+    {
+      "id": "entry",
+      "initial": true,
+      "name": "Waiting for a squeeze release",
+      "nodes": [
+        "bbInsideTop",
+        "bbInsideBottom",
+        "squeezeOn",
+        "squeezeHeld",
+        "sinceSqueeze",
+        "recentSqueeze",
+        "notSqueezed",
+        "released",
+        "slopeUp",
+        "efficient",
+        "trendOk",
+        "expansion",
+        "entry"
+      ]
+    },
+    {
+      "id": "manage",
+      "name": "In position",
+      "nodes": []
+    }
+  ],
+  "repeat": {
+    "enabled": true
+  },
+  "schemaVersion": "2.0",
+  "transitions": [
+    {
+      "from": "entry",
+      "on": "buy:filled",
+      "to": "manage"
+    },
+    {
+      "from": "manage",
+      "on": "protect:closed",
+      "to": "entry"
+    }
+  ]
+}
